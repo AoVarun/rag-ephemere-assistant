@@ -1,0 +1,18 @@
+# Environnement virtuel Python
+backend/.venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Fichiers de configuration et clés secrètes (TRÈS IMPORTANT)
+backend/.env
+.env
+
+# Données locales de la base de données (si Docker stocke les volumes ici)
+postgres_data/
+pgdata/
+
+# Fichiers temporaires ou restes de crash
+backend/temp_*.pdf
+temp_*.pdf
+.DS_Store

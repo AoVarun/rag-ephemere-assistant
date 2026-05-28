@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mon Assistant IA Éphémère</title>
+    <style>
+        :root {
+            --bg-color: #343541;
+            --sidebar-color: #202123;
+            --chat-bg: #444654;
+            --text-color: #ececf1;
+            --input-bg: #40414f;
+            --accent-color: #10a37f;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color); color: var(--text-color);
+            display: flex; height: 100vh;
+        }
+        .sidebar {
+            width: 260px; background-color: var(--sidebar-color);
+            padding: 15px; display: flex; flex-direction: column; gap: 15px;
+        }
+        .btn {
+            border: 1px solid #4d4d4f; background: transparent; color: white;
+            padding: 12px; border-radius: 5px; cursor: pointer; text-align: left;
+            font-size: 14px; transition: 0.3s;
+        }
+        .btn:hover { background-color: #2a2b32; }
+        .upload-section {
+            border: 1px dashed #4d4d4f; padding: 10px; border-radius: 5px; text-align: center;
+        }
+        .upload-section input { display: none; }
+        .upload-label { cursor: pointer; color: var(--accent-color); font-size: 14px; display: block; }
+        
+        .chat-container { flex: 1; display: flex; flex-direction: column; height: 100vh; position: relative; }
+        .chat-history { flex: 1; overflow-y: auto; padding-bottom: 150px; }
+        .message-row { display: flex; padding: 24px 10%; border-bottom: 1px solid rgba(32,33,35,0.5); }
+        .message-row.user { background-color: var(--bg-color); }
+        .message-row.ai { background-color: var(--chat-bg); }
+        .avatar { width: 30px; height: 30px; border-radius: 2px; margin-right: 20px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 12px; }
+        .user .avatar { background-color: #5436da; }
+        .ai .avatar { background-color: var(--accent-color); }
+        .message-text { line-height: 1.6; font-size: 16px; white-space: pre-line; flex: 1; }
+        .input-area { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, var(--bg-color) 20%); padding: 20px 15%; }
+        .input-wrapper { position: relative; background-color: var(--input-bg); border-radius: 8px; display: flex; align-items: center; }
+        textarea { width: 100%; background: transparent; border: none; color: white; resize: none; padding: 14px 45px 14px 14px; font-family: inherit; font-size: 15px; outline: none; }
+        .send-btn { position: absolute; right: 10px; background-color: transparent; border: none; color: #7f818b; cursor: pointer; font-size: 18px; }
+        
+        .typing-indicator { display: flex; gap: 4px; }
+        .dot { width: 8px; height: 8px; background-color: #aaa; border-radius: 50%; animation: bounce 1.3s infinite ease-in-out; }
+        .dot:nth-child(2) { animation-delay: 0.15s; }
+        .dot:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-6px); } }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <button class="btn" onclick="triggerNewChat()">+ Nouvelle discussion (Nettoyer)</button>
+        <div class="upload-section">
+            <label for="pdfFile" class="upload-label" id="uploadLabel">📁 Joindre un PDF</label>
+            <input type="file" id="pdfFile" accept=".pdf" onchange="uploadPDF()">
+        </div>
+        <div id="fileStatus" style="font-size: 12px; color: #aaa; text-align: center;">Aucun document</div>
+    </div>
+
+    <div class="chat-container">
+        <div class="chat-history" id="chatHistory">
+            <div class="message-row ai">
+                <div class="avatar">AI</div>
+                <div class="message-text">Bonjour ! Joins un fichier PDF dans la barre latérale, puis pose-moi tes questions. Dès que tu quitteras ou réinitialiseras, le fichier sera détruit de la base de données.</div>
+            </div>
+        </div>
+
+        <div class="input-area">
+            <div class="input-wrapper">
+                <textarea id="userInput" rows="1" placeholder="Envoyer un message..." onkeydown="handleKeyPress(event)" disabled></textarea>
+                <button class="send-btn" id="sendBtn" onclick="sendMessage()">➔</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Génère un ID unique pour cette session d'onglet
+        let sessionId = 'sess_' + Math.random().toString(36).substr(2, 9);
+        const chatHistory = document.getElementById('chatHistory');
+        const userInput = document.getElementById('userInput');
+        const fileStatus = document.getElementById('fileStatus');
+
+        // Sécurité : Nettoyer la base si l'utilisateur ferme l'onglet ou rafraîchit
+        window.addEventListener('beforeunload', (event) => {
+            fetch('http://localhost:8000/clear', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionId }),
+                keepalive: true // Permet à la requête de finir même si l'onglet se ferme
+            });
+        });
+
+        function handleKeyPress(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+
+        async function uploadPDF() {
+            const fileInput = document.getElementById('pdfFile');
+            if (fileInput.files.length === 0) return;
+            
+            const file = fileInput.files[0];
+            fileStatus.innerText = "⚡ Analyse et indexation en cours...";
+            
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("session_id", sessionId);
+
+            try {
+                const response = await fetch('http://localhost:8000/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    fileStatus.style.color = "#10a37f";
+                    fileStatus.innerText = " Prêt : " + file.name;
+                    userInput.disabled = false;
+                    appendMessage('ai', `J'ai fini d'analyser le document **${file.name}**. Tu peux me poser tes questions !`);
+                } else {
+                    throw new Error(data.detail);
+                }
+            } catch (error) {
+                fileStatus.style.color = "#ff4a4a";
+                fileStatus.innerText = " Erreur d'indexation";
+                appendMessage('ai', "Désolé, impossible d'analyser ce fichier.");
+            }
+        }
+
+        async function sendMessage() {
+            const text = userInput.value.trim();
+            if (!text) return;
+
+            appendMessage('user', text);
+            userInput.value = '';
+            const loadingId = appendLoading();
+
+            try {
+                const response = await fetch('http://localhost:8000/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question: text, session_id: sessionId }),
+                });
+
+                const data = await response.json();
+                removeLoading(loadingId);
+                appendMessage('ai', data.answer);
+            } catch (error) {
+                removeLoading(loadingId);
+                appendMessage('ai', "Erreur de communication.");
+            }
+        }
+
+        async function triggerNewChat() {
+            fileStatus.innerText = "🗑️ Nettoyage de la base...";
+            try {
+                // Requête corrigée pour correspondre au modèle ClearRequest de FastAPI
+                const response = await fetch('http://localhost:8000/clear', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_id: sessionId })
+                });
+                
+                if (!response.ok) {
+                    throw new Error("Erreur lors de la purge");
+                }
+            } catch(e) { 
+                console.error("Erreur de nettoyage:", e); 
+            }
+
+            // 2. Recréer une nouvelle session vierge
+            sessionId = 'sess_' + Math.random().toString(36).substr(2, 9);
+            
+            // 3. Reset de l'interface
+            document.getElementById('pdfFile').value = "";
+            fileStatus.style.color = "#aaa";
+            fileStatus.innerText = "Aucun document";
+            userInput.disabled = true;
+            chatHistory.innerHTML = `
+                <div class="message-row ai">
+                    <div class="avatar">AI</div>
+                    <div class="message-text">Ancienne session détruite de PostgreSQL. Base de données nettoyée.<br>Dépose un nouveau PDF pour recommencer !</div>
+                </div>
+            `;
+        }
+
+        function appendMessage(sender, text) {
+            const row = document.createElement('div');
+            row.className = `message-row ${sender}`;
+            row.innerHTML = `<div class="avatar">${sender === 'user' ? 'Moi' : 'AI'}</div><div class="message-text">${text}</div>`;
+            chatHistory.appendChild(row);
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+
+        function appendLoading() {
+            const id = 'loading-' + Date.now();
+            const row = document.createElement('div');
+            row.className = 'message-row ai'; row.id = id;
+            row.innerHTML = `<div class="avatar">AI</div><div class="message-text"><div class="typing-indicator"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div></div>`;
+            chatHistory.appendChild(row);
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+            return id;
+        }
+        function removeLoading(id) { const element = document.getElementById(id); if (element) element.remove(); }
+    </script>
+</body>
+</html>

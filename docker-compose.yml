@@ -1,0 +1,23 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16 # Version stable avec pgvector pré-installé
+    container_name: assistant_vector_db
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: assistant_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  adminer: # Un outil léger pour voir tes tables dans ton navigateur
+    image: adminer
+    container_name: assistant_adminer
+    restart: always
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres_data:
